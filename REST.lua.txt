@@ -1,0 +1,1147 @@
+-- language: Luau, file: thai_amulet_master_wind_hub.lua, runtime: Roblox Luau (Delta Mobile), version: 1.0
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local USER_KEY = "SIANPRA-DELTA-2026"
+local OWNER_ACCOUNT = "adminran"
+local OWNER_KEY = "adminkuki"
+local OWNER_DISPLAY = "LOLASSR5"
+local OWNER_ROLE_LABEL = "เจ้าของ"
+
+local GeneratedKeys = {}
+local ActiveSessionExpiry = nil
+local SelectedUnit = "นาที"
+local TimeUnits = {
+	{ label = "วินาที", seconds = 1 },
+	{ label = "นาที", seconds = 60 },
+	{ label = "ชั่วโมง", seconds = 3600 },
+	{ label = "วัน", seconds = 86400 },
+	{ label = "เดือน", seconds = 2592000 },
+}
+
+local function getParentGui()
+	local ok, gui = pcall(function()
+		return gethui and gethui() or CoreGui
+	end)
+	if ok and gui then
+		return gui
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function makeDraggable(dragBar, targetFrame)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = Vector2.zero
+	local startPos = targetFrame.Position
+
+	dragBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = targetFrame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	dragBar.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			targetFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+local function styleWindGlass(frame, cornerRadius, bgTransparency, strokeTransparency, rotation)
+	frame.BackgroundColor3 = Color3.fromRGB(20, 26, 30)
+	frame.BackgroundTransparency = bgTransparency or 0.25
+	frame.BorderSizePixel = 0
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, cornerRadius or 16)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(230, 245, 250)
+	stroke.Transparency = strokeTransparency or 0.75
+	stroke.Thickness = 1
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = frame
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(28, 38, 46)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(24, 92, 108)),
+		ColorSequenceKeypoint.new(0.78, Color3.fromRGB(18, 24, 28)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(116, 92, 46)),
+	})
+	grad.Rotation = rotation or 32
+	grad.Parent = frame
+end
+
+local function applyRainbowText(label, speed)
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 65, 85)),
+		ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 175, 55)),
+		ColorSequenceKeypoint.new(0.40, Color3.fromRGB(250, 235, 70)),
+		ColorSequenceKeypoint.new(0.60, Color3.fromRGB(75, 235, 130)),
+		ColorSequenceKeypoint.new(0.80, Color3.fromRGB(70, 175, 255)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(195, 95, 255)),
+	})
+	grad.Parent = label
+
+	local rate = speed or 0.45
+	RunService.RenderStepped:Connect(function()
+		if label.Parent then
+			grad.Offset = Vector2.new((os.clock() * rate) % 1 - 0.5, 0)
+		end
+	end)
+end
+
+local function getViewportScale()
+	local vp = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
+	local minDim = math.min(vp.X, vp.Y)
+	return math.clamp(minDim / 540, 0.74, 1.10)
+end
+
+local function getUnitSeconds(unitLabel)
+	for _, entry in ipairs(TimeUnits) do
+		if entry.label == unitLabel then
+			return entry.seconds
+		end
+	end
+	return 60
+end
+
+local function generateRandomKey(amount, unitLabel)
+	local alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	local part = ""
+	local seedMix = math.floor((os.clock() * 100000) % 1000000)
+	for i = 1, 6 do
+		local idx = ((seedMix + i * 17 + amount * 31) % #alphabet) + 1
+		part = part .. string.sub(alphabet, idx, idx)
+	end
+	return string.format("SIAN-%s-%d-%s", unitLabel, amount, part)
+end
+
+local function formatRemaining(sec)
+	if sec <= 0 then
+		return "00:00:00"
+	end
+	local s = math.floor(sec)
+	local days = math.floor(s / 86400)
+	local hours = math.floor((s % 86400) / 3600)
+	local mins = math.floor((s % 3600) / 60)
+	local secs = s % 60
+	if days > 0 then
+		return string.format("%dd %02d:%02d:%02d", days, hours, mins, secs)
+	end
+	return string.format("%02d:%02d:%02d", hours, mins, secs)
+end
+
+local existing = getParentGui():FindFirstChild("ThaiAmulet_WindGlass_UI")
+if existing then
+	existing:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ThaiAmulet_WindGlass_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = getParentGui()
+
+local UIScale = Instance.new("UIScale")
+UIScale.Scale = getViewportScale()
+UIScale.Parent = ScreenGui
+
+Camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+	UIScale.Scale = getViewportScale()
+end)
+
+-- 1. KEY LOGIN FRAME
+local KeyCard = Instance.new("Frame")
+KeyCard.Name = "KeyCard"
+KeyCard.Size = UDim2.new(0, 318, 0, 314)
+KeyCard.Position = UDim2.new(0.5, -159, 0.5, -157)
+KeyCard.Active = true
+KeyCard.Parent = ScreenGui
+styleWindGlass(KeyCard, 18, 0.22, 0.72, 36)
+
+local KeyHeader = Instance.new("Frame")
+KeyHeader.Size = UDim2.new(1, 0, 0, 42)
+KeyHeader.BackgroundTransparency = 1
+KeyHeader.Parent = KeyCard
+makeDraggable(KeyHeader, KeyCard)
+
+local KeyTitle = Instance.new("TextLabel")
+KeyTitle.Size = UDim2.new(1, -24, 1, 0)
+KeyTitle.Position = UDim2.new(0, 16, 0, 0)
+KeyTitle.BackgroundTransparency = 1
+KeyTitle.Font = Enum.Font.GothamBold
+KeyTitle.TextSize = 16
+KeyTitle.TextColor3 = Color3.fromRGB(244, 250, 252)
+KeyTitle.TextXAlignment = Enum.TextXAlignment.Left
+KeyTitle.Text = "เซียนพระ WIND LOGIN"
+KeyTitle.Parent = KeyHeader
+
+local KeySub = Instance.new("TextLabel")
+KeySub.Size = UDim2.new(1, -32, 0, 18)
+KeySub.Position = UDim2.new(0, 16, 0, 38)
+KeySub.BackgroundTransparency = 1
+KeySub.Font = Enum.Font.Gotham
+KeySub.TextSize = 11
+KeySub.TextColor3 = Color3.fromRGB(165, 225, 232)
+KeySub.TextXAlignment = Enum.TextXAlignment.Left
+KeySub.Text = "Owner account: adminran | Key: adminkuki"
+KeySub.Parent = KeyCard
+
+local AccountBoxFrame = Instance.new("Frame")
+AccountBoxFrame.Size = UDim2.new(1, -32, 0, 42)
+AccountBoxFrame.Position = UDim2.new(0, 16, 0, 64)
+AccountBoxFrame.Parent = KeyCard
+styleWindGlass(AccountBoxFrame, 11, 0.46, 0.82, 20)
+
+local AccountInput = Instance.new("TextBox")
+AccountInput.Size = UDim2.new(1, -20, 1, 0)
+AccountInput.Position = UDim2.new(0, 10, 0, 0)
+AccountInput.BackgroundTransparency = 1
+AccountInput.ClearTextOnFocus = false
+AccountInput.Font = Enum.Font.Gotham
+AccountInput.TextSize = 13
+AccountInput.TextColor3 = Color3.fromRGB(250, 252, 255)
+AccountInput.PlaceholderColor3 = Color3.fromRGB(145, 170, 178)
+AccountInput.PlaceholderText = "Account (adminran for owner)..."
+AccountInput.Text = ""
+AccountInput.TextXAlignment = Enum.TextXAlignment.Left
+AccountInput.Parent = AccountBoxFrame
+
+local KeyBoxFrame = Instance.new("Frame")
+KeyBoxFrame.Size = UDim2.new(1, -32, 0, 42)
+KeyBoxFrame.Position = UDim2.new(0, 16, 0, 114)
+KeyBoxFrame.Parent = KeyCard
+styleWindGlass(KeyBoxFrame, 11, 0.46, 0.82, 20)
+
+local KeyInput = Instance.new("TextBox")
+KeyInput.Size = UDim2.new(1, -20, 1, 0)
+KeyInput.Position = UDim2.new(0, 10, 0, 0)
+KeyInput.BackgroundTransparency = 1
+KeyInput.ClearTextOnFocus = false
+KeyInput.Font = Enum.Font.Gotham
+KeyInput.TextSize = 13
+KeyInput.TextColor3 = Color3.fromRGB(250, 252, 255)
+KeyInput.PlaceholderColor3 = Color3.fromRGB(145, 170, 178)
+KeyInput.PlaceholderText = "Enter key..."
+KeyInput.Text = ""
+KeyInput.TextXAlignment = Enum.TextXAlignment.Left
+KeyInput.Parent = KeyBoxFrame
+
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(1, -32, 0, 20)
+StatusLabel.Position = UDim2.new(0, 16, 0, 162)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Font = Enum.Font.GothamMedium
+StatusLabel.TextSize = 11
+StatusLabel.TextColor3 = Color3.fromRGB(115, 238, 210)
+StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+StatusLabel.Text = "User Key: " .. USER_KEY
+StatusLabel.Parent = KeyCard
+
+local UnlockBtn = Instance.new("TextButton")
+UnlockBtn.Size = UDim2.new(1, -32, 0, 42)
+UnlockBtn.Position = UDim2.new(0, 16, 0, 188)
+UnlockBtn.Font = Enum.Font.GothamBold
+UnlockBtn.TextSize = 14
+UnlockBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+UnlockBtn.Text = "LOGIN"
+UnlockBtn.Parent = KeyCard
+styleWindGlass(UnlockBtn, 11, 0.22, 0.65, 45)
+
+local CopyKeyBtn = Instance.new("TextButton")
+CopyKeyBtn.Size = UDim2.new(1, -32, 0, 34)
+CopyKeyBtn.Position = UDim2.new(0, 16, 0, 238)
+CopyKeyBtn.Font = Enum.Font.GothamMedium
+CopyKeyBtn.TextSize = 12
+CopyKeyBtn.TextColor3 = Color3.fromRGB(215, 232, 238)
+CopyKeyBtn.Text = "Copy User Key"
+CopyKeyBtn.Parent = KeyCard
+styleWindGlass(CopyKeyBtn, 10, 0.54, 0.84, 15)
+
+-- 2. MAIN FUNCTION HUB
+local MainHub = Instance.new("Frame")
+MainHub.Name = "MainHub"
+MainHub.Size = UDim2.new(0, 496, 0, 350)
+MainHub.Position = UDim2.new(0.5, -248, 0.5, -175)
+MainHub.Visible = false
+MainHub.Active = true
+MainHub.Parent = ScreenGui
+styleWindGlass(MainHub, 18, 0.24, 0.74, 28)
+
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 44)
+TopBar.BackgroundTransparency = 1
+TopBar.Parent = MainHub
+makeDraggable(TopBar, MainHub)
+
+local HubTitle = Instance.new("TextLabel")
+HubTitle.Size = UDim2.new(0, 225, 1, 0)
+HubTitle.Position = UDim2.new(0, 14, 0, 0)
+HubTitle.BackgroundTransparency = 1
+HubTitle.Font = Enum.Font.GothamBold
+HubTitle.TextSize = 14
+HubTitle.TextColor3 = Color3.fromRGB(244, 250, 252)
+HubTitle.TextXAlignment = Enum.TextXAlignment.Left
+HubTitle.Text = "THAI AMULET WIND HUB"
+HubTitle.Parent = TopBar
+
+local TimerBadge = Instance.new("TextLabel")
+TimerBadge.Size = UDim2.new(0, 145, 0, 26)
+TimerBadge.Position = UDim2.new(1, -228, 0.5, -13)
+TimerBadge.Font = Enum.Font.GothamBold
+TimerBadge.TextSize = 11
+TimerBadge.TextColor3 = Color3.fromRGB(115, 238, 210)
+TimerBadge.Text = "Time: UNLIMITED"
+TimerBadge.Parent = TopBar
+styleWindGlass(TimerBadge, 13, 0.40, 0.78, 20)
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 32, 0, 28)
+MinBtn.Position = UDim2.new(1, -76, 0.5, -14)
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 14
+MinBtn.TextColor3 = Color3.fromRGB(238, 244, 248)
+MinBtn.Text = "-"
+MinBtn.Parent = TopBar
+styleWindGlass(MinBtn, 14, 0.40, 0.78, 20)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 32, 0, 28)
+CloseBtn.Position = UDim2.new(1, -38, 0.5, -14)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 13
+CloseBtn.TextColor3 = Color3.fromRGB(250, 105, 105)
+CloseBtn.Text = "X"
+CloseBtn.Parent = TopBar
+styleWindGlass(CloseBtn, 14, 0.40, 0.78, 20)
+
+local Sidebar = Instance.new("ScrollingFrame")
+Sidebar.Size = UDim2.new(0, 122, 1, -56)
+Sidebar.Position = UDim2.new(0, 12, 0, 46)
+Sidebar.BackgroundTransparency = 1
+Sidebar.ScrollBarThickness = 3
+Sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
+Sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Sidebar.Parent = MainHub
+
+local ContentArea = Instance.new("Frame")
+ContentArea.Size = UDim2.new(1, -152, 1, -56)
+ContentArea.Position = UDim2.new(0, 140, 0, 46)
+ContentArea.Parent = MainHub
+styleWindGlass(ContentArea, 16, 0.34, 0.80, 18)
+
+-- Thai Amulet Master Simulator State
+local State = {
+	IsOwner = false,
+	AutoDigAmulet = false,
+	AutoCollectDrops = false,
+	AutoTrain = false,
+	AutoFightBossOrGhost = false,
+	AutoInteractPrompt = false,
+	AmuletEsp = false,
+	BossGhostEsp = false,
+	SpeedEnabled = false,
+	SpeedValue = 28,
+	JumpEnabled = false,
+	JumpValue = 68,
+	NoclipEnabled = false,
+	AntiAfkEnabled = true,
+}
+
+local function matchesKeywords(str, list)
+	local s = string.lower(str or "")
+	for _, kw in ipairs(list) do
+		if string.find(s, kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function isAmuletOrDigPart(inst)
+	if not inst:IsA("BasePart") then
+		return false
+	end
+	local keys = { "amulet", "pra", "พระ", "relic", "dig", "mound", "pile", "bag", "chest", "loot", "drop" }
+	if matchesKeywords(inst.Name, keys) then
+		return true
+	end
+	if inst.Parent and matchesKeywords(inst.Parent.Name, keys) then
+		return true
+	end
+	return false
+end
+
+local function findNearestTargetPart(hrp)
+	local bestPart = nil
+	local bestDist = math.huge
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if isAmuletOrDigPart(obj) then
+			local d = (obj.Position - hrp.Position).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestPart = obj
+			end
+		end
+	end
+	return bestPart
+end
+
+local function findNearestEnemyModel(hrp)
+	local bestRoot = nil
+	local bestDist = math.huge
+	for _, model in ipairs(workspace:GetDescendants()) do
+		if model:IsA("Model") and not Players:GetPlayerFromCharacter(model) then
+			local hum = model:FindFirstChildOfClass("Humanoid")
+			local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+			if hum and hum.Health > 0 and root and matchesKeywords(model.Name, { "ghost", "wolf", "boss", "ผี", "หมาป่า", "บอส", "saming" }) then
+				local d = (root.Position - hrp.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestRoot = root
+				end
+			end
+		end
+	end
+	return bestRoot
+end
+
+local function findZonePart(zoneKeywords)
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and matchesKeywords(obj.Name, zoneKeywords) then
+			return obj
+		end
+	end
+	for _, model in ipairs(workspace:GetDescendants()) do
+		if model:IsA("Model") and matchesKeywords(model.Name, zoneKeywords) then
+			local p = model:FindFirstChildWhichIsA("BasePart", true)
+			if p then
+				return p
+			end
+		end
+	end
+	return nil
+end
+
+local function triggerNearbyInteractions(hrp, maxDist)
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("ProximityPrompt") and obj.Enabled then
+			local part = obj.Parent:IsA("BasePart") and obj.Parent or (obj.Parent and obj.Parent:FindFirstChildWhichIsA("BasePart", true))
+			if part and (part.Position - hrp.Position).Magnitude <= maxDist then
+				pcall(function()
+					fireproximityprompt(obj)
+				end)
+			end
+		elseif obj:IsA("ClickDetector") and obj.Parent and obj.Parent:IsA("BasePart") then
+			if (obj.Parent.Position - hrp.Position).Magnitude <= maxDist then
+				pcall(function()
+					fireclickdetector(obj)
+				end)
+			end
+		end
+	end
+end
+
+local function clearVisuals()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj.Name == "ThaiAmulet_Esp_Box" or obj.Name == "ThaiAmulet_Enemy_Hl" then
+			obj:Destroy()
+		end
+	end
+end
+
+local function updateVisuals()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj.Name == "ThaiAmulet_Esp_Box" and not State.AmuletEsp then
+			obj:Destroy()
+		end
+		if obj.Name == "ThaiAmulet_Enemy_Hl" and not State.BossGhostEsp then
+			obj:Destroy()
+		end
+	end
+
+	if State.AmuletEsp then
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if isAmuletOrDigPart(obj) and not obj:FindFirstChild("ThaiAmulet_Esp_Box") then
+				local box = Instance.new("SelectionBox")
+				box.Name = "ThaiAmulet_Esp_Box"
+				box.Adornee = obj
+				box.Color3 = Color3.fromRGB(255, 205, 75)
+				box.LineThickness = 0.04
+				box.Parent = obj
+			end
+		end
+	end
+
+	if State.BossGhostEsp then
+		for _, model in ipairs(workspace:GetDescendants()) do
+			if model:IsA("Model") and not Players:GetPlayerFromCharacter(model) and model:FindFirstChildOfClass("Humanoid") then
+				if matchesKeywords(model.Name, { "ghost", "wolf", "boss", "ผี", "หมาป่า", "บอส", "saming" }) and not model:FindFirstChild("ThaiAmulet_Enemy_Hl") then
+					local hl = Instance.new("Highlight")
+					hl.Name = "ThaiAmulet_Enemy_Hl"
+					hl.FillColor = Color3.fromRGB(255, 85, 95)
+					hl.OutlineColor = Color3.fromRGB(255, 210, 90)
+					hl.FillTransparency = 0.6
+					hl.Parent = model
+				end
+			end
+		end
+	end
+end
+
+local function teleportTo(cframe)
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if hrp and cframe then
+		hrp.CFrame = cframe + Vector3.new(0, 3, 0)
+	end
+end
+
+-- Pages & Tabs
+local pages = {}
+local tabButtons = {}
+local tabOrderCount = 0
+
+local function createPage(name)
+	local p = Instance.new("ScrollingFrame")
+	p.Name = name .. "_Page"
+	p.Size = UDim2.new(1, -12, 1, -12)
+	p.Position = UDim2.new(0, 6, 0, 6)
+	p.BackgroundTransparency = 1
+	p.ScrollBarThickness = 4
+	p.ScrollBarImageColor3 = Color3.fromRGB(185, 215, 225)
+	p.CanvasSize = UDim2.new(0, 0, 0, 0)
+	p.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	p.Visible = false
+	p.Parent = ContentArea
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = p
+
+	pages[name] = p
+	return p
+end
+
+local function selectPage(name)
+	for k, p in pairs(pages) do
+		p.Visible = (k == name)
+	end
+	for k, btn in pairs(tabButtons) do
+		local active = (k == name)
+		btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(175, 195, 205)
+		btn.BackgroundColor3 = active and Color3.fromRGB(36, 108, 104) or Color3.fromRGB(20, 26, 30)
+	end
+end
+
+local function addTab(name)
+	tabOrderCount += 1
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -12, 0, 34)
+	btn.Position = UDim2.new(0, 6, 0, 8 + (tabOrderCount - 1) * 40)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(175, 195, 205)
+	btn.Text = name
+	btn.Parent = Sidebar
+	styleWindGlass(btn, 17, 0.30, 0.76, 22)
+
+	btn.MouseButton1Click:Connect(function()
+		selectPage(name)
+	end)
+	tabButtons[name] = btn
+	return createPage(name)
+end
+
+local function addToggle(parent, labelText, initial, onToggle)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -4, 0, 38)
+	row.Parent = parent
+	styleWindGlass(row, 14, 0.34, 0.78, 18)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -78, 1, 0)
+	lbl.Position = UDim2.new(0, 12, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 12
+	lbl.TextColor3 = Color3.fromRGB(240, 246, 250)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Text = labelText
+	lbl.Parent = row
+
+	local active = initial or false
+	local track = Instance.new("TextButton")
+	track.Size = UDim2.new(0, 56, 0, 26)
+	track.Position = UDim2.new(1, -66, 0.5, -13)
+	track.Text = ""
+	track.AutoButtonColor = false
+	track.Parent = row
+	styleWindGlass(track, 13, 0.16, 0.65, 25)
+
+	local fillBar = Instance.new("Frame")
+	fillBar.Size = UDim2.new(1, -6, 1, -6)
+	fillBar.Position = UDim2.new(0, 3, 0, 3)
+	fillBar.BorderSizePixel = 0
+	fillBar.Parent = track
+
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(1, 0)
+	fillCorner.Parent = fillBar
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Position = UDim2.new(0, 3, 0.5, -10)
+	knob.BackgroundColor3 = Color3.fromRGB(248, 250, 252)
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 3
+	knob.Parent = track
+
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(1, 0)
+	knobCorner.Parent = knob
+
+	local function refreshVisual(instant)
+		local targetKnobPos = active and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+		local targetFillColor = active and Color3.fromRGB(68, 214, 148) or Color3.fromRGB(224, 68, 68)
+		if instant then
+			knob.Position = targetKnobPos
+			fillBar.BackgroundColor3 = targetFillColor
+		else
+			TweenService:Create(knob, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetKnobPos }):Play()
+			TweenService:Create(fillBar, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = targetFillColor }):Play()
+		end
+	end
+	refreshVisual(true)
+
+	track.MouseButton1Click:Connect(function()
+		active = not active
+		refreshVisual(false)
+		onToggle(active)
+	end)
+end
+
+local function addActionButton(parent, labelText, onClick)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -4, 0, 36)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(240, 246, 250)
+	btn.Text = labelText
+	btn.Parent = parent
+	styleWindGlass(btn, 14, 0.28, 0.74, 30)
+
+	btn.MouseButton1Click:Connect(onClick)
+end
+
+local mainPage = addTab("Main")
+local espPage = addTab("ESP")
+local tpPage = addTab("Teleport")
+local miscPage = addTab("Misc")
+local creditsPage = addTab("Credits")
+
+-- MAIN TAB (Dig/Amulet Farm, Train, Boss/Ghost & Zone TPs)
+addToggle(mainPage, "Auto TP to Amulet / Dig Spot", false, function(v)
+	State.AutoDigAmulet = v
+end)
+
+addToggle(mainPage, "Auto Interact (Dig / Buy / Prompt)", false, function(v)
+	State.AutoInteractPrompt = v
+end)
+
+addToggle(mainPage, "Auto Follow / Attack Ghost & Boss", false, function(v)
+	State.AutoFightBossOrGhost = v
+end)
+
+addToggle(mainPage, "Auto Train Loop (Equip & Activate)", false, function(v)
+	State.AutoTrain = v
+end)
+
+-- ESP TAB
+addToggle(espPage, "Amulet / Dig / Loot ESP Box", false, function(v)
+	State.AmuletEsp = v
+	updateVisuals()
+end)
+
+addToggle(espPage, "Ghost / Wolf Boss ESP", false, function(v)
+	State.BossGhostEsp = v
+	updateVisuals()
+end)
+
+-- TELEPORT TAB
+addActionButton(tpPage, "TP to Market (ตลาดพระ)", function()
+	local part = findZonePart({ "market", "mall", "shop", "ตลาด" })
+	if part then teleportTo(part.CFrame) end
+end)
+
+addActionButton(tpPage, "TP to Temple / Academy", function()
+	local part = findZonePart({ "temple", "academy", "sect", "วัด", "สำนัก" })
+	if part then teleportTo(part.CFrame) end
+end)
+
+addActionButton(tpPage, "TP to Graveyard / Village", function()
+	local part = findZonePart({ "grave", "village", "สุสาน", "หมู่บ้าน" })
+	if part then teleportTo(part.CFrame) end
+end)
+
+addActionButton(tpPage, "TP to Dong Saming Forest", function()
+	local part = findZonePart({ "dong", "saming", "forest", "ดงสมิง", "ป่า" })
+	if part then teleportTo(part.CFrame) end
+end)
+
+-- MISC TAB
+addToggle(miscPage, "Speed Boost (28)", false, function(v)
+	State.SpeedEnabled = v
+end)
+
+addToggle(miscPage, "High Jump (68)", false, function(v)
+	State.JumpEnabled = v
+end)
+
+addToggle(miscPage, "Noclip", false, function(v)
+	State.NoclipEnabled = v
+end)
+
+addToggle(miscPage, "Anti-AFK Guard", true, function(v)
+	State.AntiAfkEnabled = v
+end)
+
+-- CREDITS TAB
+local ProfileCard = Instance.new("Frame")
+ProfileCard.Size = UDim2.new(1, -4, 0, 118)
+ProfileCard.Parent = creditsPage
+styleWindGlass(ProfileCard, 16, 0.28, 0.72, 34)
+
+local AvatarFrame = Instance.new("Frame")
+AvatarFrame.Size = UDim2.new(0, 74, 0, 74)
+AvatarFrame.Position = UDim2.new(0, 12, 0.5, -37)
+AvatarFrame.Parent = ProfileCard
+styleWindGlass(AvatarFrame, 16, 0.20, 0.65, 25)
+
+local AvatarImg = Instance.new("ImageLabel")
+AvatarImg.Size = UDim2.new(1, -6, 1, -6)
+AvatarImg.Position = UDim2.new(0, 3, 0, 3)
+AvatarImg.BackgroundTransparency = 1
+AvatarImg.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(LocalPlayer.UserId) .. "&w=150&h=150"
+AvatarImg.Parent = AvatarFrame
+
+local AvatarCorner = Instance.new("UICorner")
+AvatarCorner.CornerRadius = UDim.new(0, 14)
+AvatarCorner.Parent = AvatarImg
+
+local OwnerTagLabel = Instance.new("TextLabel")
+OwnerTagLabel.Size = UDim2.new(1, -104, 0, 24)
+OwnerTagLabel.Position = UDim2.new(0, 96, 0, 16)
+OwnerTagLabel.BackgroundTransparency = 1
+OwnerTagLabel.Font = Enum.Font.GothamBold
+OwnerTagLabel.TextSize = 16
+OwnerTagLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+OwnerTagLabel.TextXAlignment = Enum.TextXAlignment.Left
+OwnerTagLabel.Text = OWNER_ROLE_LABEL
+OwnerTagLabel.Parent = ProfileCard
+applyRainbowText(OwnerTagLabel, 0.5)
+
+local ProfileNameLabel = Instance.new("TextLabel")
+ProfileNameLabel.Size = UDim2.new(1, -104, 0, 24)
+ProfileNameLabel.Position = UDim2.new(0, 96, 0, 42)
+ProfileNameLabel.BackgroundTransparency = 1
+ProfileNameLabel.Font = Enum.Font.GothamBold
+ProfileNameLabel.TextSize = 15
+ProfileNameLabel.TextColor3 = Color3.fromRGB(240, 248, 252)
+ProfileNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+ProfileNameLabel.Text = OWNER_DISPLAY
+ProfileNameLabel.Parent = ProfileCard
+
+local ProfileSubLabel = Instance.new("TextLabel")
+ProfileSubLabel.Size = UDim2.new(1, -104, 0, 22)
+ProfileSubLabel.Position = UDim2.new(0, 96, 0, 68)
+ProfileSubLabel.BackgroundTransparency = 1
+ProfileSubLabel.Font = Enum.Font.Gotham
+ProfileSubLabel.TextSize = 12
+ProfileSubLabel.TextColor3 = Color3.fromRGB(165, 215, 225)
+ProfileSubLabel.TextXAlignment = Enum.TextXAlignment.Left
+ProfileSubLabel.Text = "Account: " .. OWNER_ACCOUNT .. " • Delta Mobile"
+ProfileSubLabel.Parent = ProfileCard
+
+-- OWNER KEY MANAGER TAB
+local keyManagerPage = createPage("Key Manager")
+local keyManagerTabBtn = nil
+local unitButtons = {}
+local GeneratedOutputBox = nil
+local GeneratedInfoLabel = nil
+
+local function buildOwnerKeyManagerTab()
+	if keyManagerTabBtn then
+		return
+	end
+	tabOrderCount += 1
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -12, 0, 34)
+	btn.Position = UDim2.new(0, 6, 0, 8 + (tabOrderCount - 1) * 40)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
+	btn.TextColor3 = Color3.fromRGB(255, 218, 125)
+	btn.Text = "Key Manager"
+	btn.Parent = Sidebar
+	styleWindGlass(btn, 17, 0.28, 0.68, 28)
+
+	btn.MouseButton1Click:Connect(function()
+		selectPage("Key Manager")
+	end)
+	keyManagerTabBtn = btn
+
+	local unitRow = Instance.new("Frame")
+	unitRow.Size = UDim2.new(1, -4, 0, 36)
+	unitRow.Parent = keyManagerPage
+	styleWindGlass(unitRow, 14, 0.34, 0.78, 18)
+
+	local unitLayout = Instance.new("UIListLayout")
+	unitLayout.FillDirection = Enum.FillDirection.Horizontal
+	unitLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	unitLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	unitLayout.Padding = UDim.new(0, 4)
+	unitLayout.Parent = unitRow
+
+	local function refreshUnits()
+		for label, b in pairs(unitButtons) do
+			b.TextColor3 = (label == SelectedUnit) and Color3.fromRGB(115, 238, 210) or Color3.fromRGB(190, 208, 218)
+		end
+	end
+
+	for _, entry in ipairs(TimeUnits) do
+		local ub = Instance.new("TextButton")
+		ub.Size = UDim2.new(0, 54, 0, 24)
+		ub.Font = Enum.Font.GothamBold
+		ub.TextSize = 10
+		ub.Text = entry.label
+		ub.Parent = unitRow
+		styleWindGlass(ub, 12, 0.34, 0.74, 20)
+		unitButtons[entry.label] = ub
+
+		ub.MouseButton1Click:Connect(function()
+			SelectedUnit = entry.label
+			refreshUnits()
+		end)
+	end
+	refreshUnits()
+
+	local amountRow = Instance.new("Frame")
+	amountRow.Size = UDim2.new(1, -4, 0, 38)
+	amountRow.Parent = keyManagerPage
+	styleWindGlass(amountRow, 14, 0.34, 0.78, 18)
+
+	local amountLabel = Instance.new("TextLabel")
+	amountLabel.Size = UDim2.new(0, 96, 1, 0)
+	amountLabel.Position = UDim2.new(0, 10, 0, 0)
+	amountLabel.BackgroundTransparency = 1
+	amountLabel.Font = Enum.Font.GothamMedium
+	amountLabel.TextSize = 12
+	amountLabel.TextColor3 = Color3.fromRGB(238, 244, 248)
+	amountLabel.TextXAlignment = Enum.TextXAlignment.Left
+	amountLabel.Text = "จำนวนเวลา:"
+	amountLabel.Parent = amountRow
+
+	local amountInput = Instance.new("TextBox")
+	amountInput.Size = UDim2.new(1, -116, 0, 28)
+	amountInput.Position = UDim2.new(0, 106, 0.5, -14)
+	amountInput.ClearTextOnFocus = false
+	amountInput.Font = Enum.Font.GothamBold
+	amountInput.TextSize = 13
+	amountInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+	amountInput.PlaceholderText = "ใส่ตัวเลข เช่น 30"
+	amountInput.Text = "30"
+	amountInput.Parent = amountRow
+	styleWindGlass(amountInput, 12, 0.30, 0.72, 22)
+
+	GeneratedInfoLabel = Instance.new("TextLabel")
+	GeneratedInfoLabel.Size = UDim2.new(1, -4, 0, 20)
+	GeneratedInfoLabel.BackgroundTransparency = 1
+	GeneratedInfoLabel.Font = Enum.Font.GothamMedium
+	GeneratedInfoLabel.TextSize = 11
+	GeneratedInfoLabel.TextColor3 = Color3.fromRGB(115, 238, 210)
+	GeneratedInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+	GeneratedInfoLabel.Text = "เวลาจะเริ่มนับเมื่อนำไปล็อกอินครั้งแรก"
+	GeneratedInfoLabel.Parent = keyManagerPage
+
+	local genBtn = Instance.new("TextButton")
+	genBtn.Size = UDim2.new(1, -4, 0, 36)
+	genBtn.Font = Enum.Font.GothamBold
+	genBtn.TextSize = 12
+	genBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	genBtn.Text = "สร้างคีย์ (Generate Key)"
+	genBtn.Parent = keyManagerPage
+	styleWindGlass(genBtn, 14, 0.26, 0.66, 30)
+
+	GeneratedOutputBox = Instance.new("TextBox")
+	GeneratedOutputBox.Size = UDim2.new(1, -4, 0, 36)
+	GeneratedOutputBox.ClearTextOnFocus = false
+	GeneratedOutputBox.TextEditable = false
+	GeneratedOutputBox.Font = Enum.Font.GothamBold
+	GeneratedOutputBox.TextSize = 12
+	GeneratedOutputBox.TextColor3 = Color3.fromRGB(115, 238, 210)
+	GeneratedOutputBox.Text = ""
+	GeneratedOutputBox.PlaceholderText = "คีย์ที่สร้างจะแสดงที่นี่"
+	GeneratedOutputBox.Parent = keyManagerPage
+	styleWindGlass(GeneratedOutputBox, 14, 0.34, 0.76, 18)
+
+	local copyGenBtn = Instance.new("TextButton")
+	copyGenBtn.Size = UDim2.new(1, -4, 0, 34)
+	copyGenBtn.Font = Enum.Font.GothamBold
+	copyGenBtn.TextSize = 12
+	copyGenBtn.TextColor3 = Color3.fromRGB(220, 242, 255)
+	copyGenBtn.Text = "คัดลอกคีย์ล่าสุด"
+	copyGenBtn.Parent = keyManagerPage
+	styleWindGlass(copyGenBtn, 14, 0.32, 0.74, 24)
+
+	genBtn.MouseButton1Click:Connect(function()
+		local num = tonumber(amountInput.Text)
+		if not num or num <= 0 then
+			GeneratedInfoLabel.TextColor3 = Color3.fromRGB(250, 105, 105)
+			GeneratedInfoLabel.Text = "กรอกตัวเลขจำนวนเวลามากกว่า 0"
+			return
+		end
+		local cleanAmount = math.floor(num)
+		local totalSeconds = cleanAmount * getUnitSeconds(SelectedUnit)
+		local newKey = generateRandomKey(cleanAmount, SelectedUnit)
+		GeneratedKeys[newKey] = {
+			durationSeconds = totalSeconds,
+			activatedAt = nil,
+			expiresAt = nil,
+		}
+		GeneratedOutputBox.Text = newKey
+		GeneratedInfoLabel.TextColor3 = Color3.fromRGB(115, 238, 210)
+		GeneratedInfoLabel.Text = string.format("สร้างคีย์ %d %s (ยังไม่เริ่มนับเวลา)", cleanAmount, SelectedUnit)
+	end)
+
+	copyGenBtn.MouseButton1Click:Connect(function()
+		if GeneratedOutputBox.Text ~= "" and setclipboard then
+			setclipboard(GeneratedOutputBox.Text)
+			GeneratedInfoLabel.Text = "คัดลอกคีย์แล้ว: " .. GeneratedOutputBox.Text
+		end
+	end)
+end
+
+selectPage("Main")
+
+-- Key Gate Logic
+UnlockBtn.MouseButton1Click:Connect(function()
+	local acc = string.gsub(AccountInput.Text, "^%s*(.-)%s*$", "%1")
+	local enteredKey = string.gsub(KeyInput.Text, "^%s*(.-)%s*$", "%1")
+	local now = os.time()
+
+	local isOwnerLogin = (string.lower(acc) == string.lower(OWNER_ACCOUNT)) and (enteredKey == OWNER_KEY)
+	local genEntry = GeneratedKeys[enteredKey]
+
+	if isOwnerLogin then
+		State.IsOwner = true
+		ActiveSessionExpiry = nil
+		buildOwnerKeyManagerTab()
+		HubTitle.Text = "THAI AMULET HUB [OWNER]"
+		StatusLabel.TextColor3 = Color3.fromRGB(115, 238, 210)
+		StatusLabel.Text = "Owner account verified."
+		TweenService:Create(KeyCard, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
+		task.wait(0.18)
+		KeyCard.Visible = false
+		MainHub.Visible = true
+		return
+	end
+
+	if genEntry then
+		if not genEntry.activatedAt then
+			genEntry.activatedAt = now
+			genEntry.expiresAt = now + genEntry.durationSeconds
+		end
+		if now >= genEntry.expiresAt then
+			StatusLabel.TextColor3 = Color3.fromRGB(250, 105, 105)
+			StatusLabel.Text = "Key expired."
+			return
+		end
+		ActiveSessionExpiry = genEntry.expiresAt
+		StatusLabel.TextColor3 = Color3.fromRGB(115, 238, 210)
+		StatusLabel.Text = "Key activated. Timer running."
+		TweenService:Create(KeyCard, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
+		task.wait(0.18)
+		KeyCard.Visible = false
+		MainHub.Visible = true
+		return
+	end
+
+	if enteredKey == USER_KEY then
+		ActiveSessionExpiry = nil
+		StatusLabel.TextColor3 = Color3.fromRGB(115, 238, 210)
+		StatusLabel.Text = "Key accepted."
+		TweenService:Create(KeyCard, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
+		task.wait(0.18)
+		KeyCard.Visible = false
+		MainHub.Visible = true
+		return
+	end
+
+	StatusLabel.TextColor3 = Color3.fromRGB(250, 105, 105)
+	StatusLabel.Text = "Invalid account or key."
+end)
+
+CopyKeyBtn.MouseButton1Click:Connect(function()
+	if setclipboard then
+		setclipboard(USER_KEY)
+		StatusLabel.TextColor3 = Color3.fromRGB(115, 238, 210)
+		StatusLabel.Text = "Copied: " .. USER_KEY
+	end
+end)
+
+-- Minimise & Close
+local minimised = false
+MinBtn.MouseButton1Click:Connect(function()
+	minimised = not minimised
+	Sidebar.Visible = not minimised
+	ContentArea.Visible = not minimised
+	MainHub.Size = minimised and UDim2.new(0, 496, 0, 46) or UDim2.new(0, 496, 0, 350)
+	MinBtn.Text = minimised and "+" or "-"
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+	State.AutoDigAmulet = false
+	State.AutoInteractPrompt = false
+	State.AutoFightBossOrGhost = false
+	State.AutoTrain = false
+	State.AmuletEsp = false
+	State.BossGhostEsp = false
+	State.NoclipEnabled = false
+	clearVisuals()
+	ScreenGui:Destroy()
+end)
+
+-- Anti-AFK
+LocalPlayer.Idled:Connect(function()
+	if State.AntiAfkEnabled then
+		local vu = game:FindService("VirtualUser")
+		if vu then
+			vu:CaptureController()
+			vu:ClickButton2(Vector2.zero)
+		end
+	end
+end)
+
+-- Runtime Loop
+local lastVisualTick = 0
+local lastFarmTick = 0
+
+RunService.Stepped:Connect(function()
+	if State.NoclipEnabled and LocalPlayer.Character then
+		for _, part in ipairs(LocalPlayer.Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+	local now = os.clock()
+	local unixNow = os.time()
+
+	if ActiveSessionExpiry then
+		local rem = ActiveSessionExpiry - unixNow
+		if rem <= 0 then
+			TimerBadge.Text = "Time: EXPIRED"
+			State.AutoDigAmulet = false
+			State.AutoInteractPrompt = false
+			State.AutoFightBossOrGhost = false
+			State.AutoTrain = false
+			State.AmuletEsp = false
+			State.BossGhostEsp = false
+			clearVisuals()
+			MainHub.Visible = false
+			KeyCard.Visible = true
+			KeyCard.BackgroundTransparency = 0.22
+			StatusLabel.TextColor3 = Color3.fromRGB(250, 105, 105)
+			StatusLabel.Text = "Key time expired."
+			return
+		end
+		TimerBadge.Text = "Time: " .. formatRemaining(rem)
+	else
+		TimerBadge.Text = State.IsOwner and "OWNER ACCESS" or "Time: UNLIMITED"
+	end
+
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	if hum then
+		if State.SpeedEnabled then
+			hum.WalkSpeed = State.SpeedValue
+		end
+		if State.JumpEnabled then
+			hum.UseJumpPower = true
+			hum.JumpPower = State.JumpValue
+		end
+	end
+
+	if (State.AmuletEsp or State.BossGhostEsp) and (now - lastVisualTick >= 0.4) then
+		lastVisualTick = now
+		updateVisuals()
+	end
+
+	if hrp and (now - lastFarmTick >= 0.4) then
+		lastFarmTick = now
+		if State.AutoFightBossOrGhost then
+			local enemyRoot = findNearestEnemyModel(hrp)
+			if enemyRoot then
+				hrp.CFrame = enemyRoot.CFrame * CFrame.new(0, 0, 4)
+			end
+		elseif State.AutoDigAmulet then
+			local targetPart = findNearestTargetPart(hrp)
+			if targetPart then
+				hrp.CFrame = targetPart.CFrame + Vector3.new(0, 2.5, 0)
+			end
+		end
+
+		if State.AutoInteractPrompt then
+			triggerNearbyInteractions(hrp, 18)
+		end
+
+		if State.AutoTrain and char then
+			local tool = char:FindFirstChildOfClass("Tool") or (LocalPlayer:FindFirstChild("Backpack") and LocalPlayer.Backpack:FindFirstChildOfClass("Tool"))
+			if tool and hum and tool.Parent ~= char then
+				hum:EquipTool(tool)
+			end
+			if tool and typeof(tool.Activate) == "function" then
+				pcall(function()
+					tool:Activate()
+				end)
+			end
+		end
+	end
+end)
