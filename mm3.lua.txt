@@ -1,0 +1,1602 @@
+-- language: Luau, file: mm2_glass_hub_v6.lua, runtime: Roblox Luau (Delta Mobile), version: 6.0
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local USER_KEY = "MM2-DELTA-2026"
+local OWNER_ACCOUNT = "adminran"
+local OWNER_KEY = "adminkuki"
+local OWNER_DISPLAY = "LOLASSR5"
+local OWNER_ROLE_LABEL = "เจ้าของ"
+
+local GeneratedKeys = {}
+local ActiveSessionExpiry = nil
+local SelectedUnit = "นาที"
+local TimeUnits = {
+	{ label = "วินาที", seconds = 1 },
+	{ label = "นาที", seconds = 60 },
+	{ label = "ชั่วโมง", seconds = 3600 },
+	{ label = "วัน", seconds = 86400 },
+	{ label = "เดือน", seconds = 2592000 },
+}
+
+local function getParentGui()
+	local ok, gui = pcall(function()
+		return gethui and gethui() or CoreGui
+	end)
+	if ok and gui then
+		return gui
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function makeDraggable(dragBar, targetFrame)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = Vector2.zero
+	local startPos = targetFrame.Position
+
+	dragBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = targetFrame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	dragBar.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			targetFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+local function styleLoginGlass(frame, cornerRadius, bgTransparency, strokeTransparency)
+	frame.BackgroundColor3 = Color3.fromRGB(22, 26, 28)
+	frame.BackgroundTransparency = bgTransparency or 0.24
+	frame.BorderSizePixel = 0
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, cornerRadius or 16)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(235, 245, 242)
+	stroke.Transparency = strokeTransparency or 0.76
+	stroke.Thickness = 1
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = frame
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(36, 40, 44)),
+		ColorSequenceKeypoint.new(0.48, Color3.fromRGB(16, 118, 92)),
+		ColorSequenceKeypoint.new(0.78, Color3.fromRGB(24, 28, 32)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(98, 76, 62)),
+	})
+	grad.Rotation = 42
+	grad.Parent = frame
+end
+
+local function styleClipGlass(frame, cornerRadius, bgTransparency, strokeTransparency)
+	frame.BackgroundColor3 = Color3.fromRGB(18, 20, 22)
+	frame.BackgroundTransparency = bgTransparency or 0.26
+	frame.BorderSizePixel = 0
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, cornerRadius or 16)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(220, 228, 232)
+	stroke.Transparency = strokeTransparency or 0.78
+	stroke.Thickness = 1
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = frame
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(14, 15, 17)),
+		ColorSequenceKeypoint.new(0.35, Color3.fromRGB(58, 62, 66)),
+		ColorSequenceKeypoint.new(0.70, Color3.fromRGB(20, 22, 24)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(46, 50, 54)),
+	})
+	grad.Rotation = 25
+	grad.Parent = frame
+end
+
+local function applyRainbowText(label, speed)
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 65, 85)),
+		ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 175, 55)),
+		ColorSequenceKeypoint.new(0.40, Color3.fromRGB(250, 235, 70)),
+		ColorSequenceKeypoint.new(0.60, Color3.fromRGB(75, 235, 130)),
+		ColorSequenceKeypoint.new(0.80, Color3.fromRGB(70, 175, 255)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(195, 95, 255)),
+	})
+	grad.Parent = label
+
+	local rate = speed or 0.45
+	RunService.RenderStepped:Connect(function()
+		if label.Parent then
+			grad.Offset = Vector2.new((os.clock() * rate) % 1 - 0.5, 0)
+		end
+	end)
+end
+
+local function getViewportScale()
+	local vp = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
+	local minDim = math.min(vp.X, vp.Y)
+	return math.clamp(minDim / 540, 0.74, 1.10)
+end
+
+local function getUnitSeconds(unitLabel)
+	for _, entry in ipairs(TimeUnits) do
+		if entry.label == unitLabel then
+			return entry.seconds
+		end
+	end
+	return 60
+end
+
+local function generateRandomKey(amount, unitLabel)
+	local alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	local part = ""
+	local seedMix = math.floor((os.clock() * 100000) % 1000000)
+	for i = 1, 6 do
+		local idx = ((seedMix + i * 17 + amount * 31) % #alphabet) + 1
+		part = part .. string.sub(alphabet, idx, idx)
+	end
+	return string.format("MM2-%s-%d-%s", unitLabel, amount, part)
+end
+
+local function formatRemaining(sec)
+	if sec <= 0 then
+		return "00:00:00"
+	end
+	local s = math.floor(sec)
+	local days = math.floor(s / 86400)
+	local hours = math.floor((s % 86400) / 3600)
+	local mins = math.floor((s % 3600) / 60)
+	local secs = s % 60
+	if days > 0 then
+		return string.format("%dd %02d:%02d:%02d", days, hours, mins, secs)
+	end
+	return string.format("%02d:%02d:%02d", hours, mins, secs)
+end
+
+local existing = getParentGui():FindFirstChild("MM2_Glass_UI")
+if existing then
+	existing:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "MM2_Glass_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = getParentGui()
+
+local UIScale = Instance.new("UIScale")
+UIScale.Scale = getViewportScale()
+UIScale.Parent = ScreenGui
+
+Camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+	UIScale.Scale = getViewportScale()
+end)
+
+-- 1. KEY LOGIN FRAME
+local KeyCard = Instance.new("Frame")
+KeyCard.Name = "KeyCard"
+KeyCard.Size = UDim2.new(0, 316, 0, 312)
+KeyCard.Position = UDim2.new(0.5, -158, 0.5, -156)
+KeyCard.Active = true
+KeyCard.Parent = ScreenGui
+styleLoginGlass(KeyCard, 18, 0.22, 0.74)
+
+local KeyHeader = Instance.new("Frame")
+KeyHeader.Size = UDim2.new(1, 0, 0, 42)
+KeyHeader.BackgroundTransparency = 1
+KeyHeader.Parent = KeyCard
+makeDraggable(KeyHeader, KeyCard)
+
+local KeyTitle = Instance.new("TextLabel")
+KeyTitle.Size = UDim2.new(1, -24, 1, 0)
+KeyTitle.Position = UDim2.new(0, 16, 0, 0)
+KeyTitle.BackgroundTransparency = 1
+KeyTitle.Font = Enum.Font.GothamBold
+KeyTitle.TextSize = 16
+KeyTitle.TextColor3 = Color3.fromRGB(244, 248, 247)
+KeyTitle.TextXAlignment = Enum.TextXAlignment.Left
+KeyTitle.Text = "MM2 LOGIN"
+KeyTitle.Parent = KeyHeader
+
+local KeySub = Instance.new("TextLabel")
+KeySub.Size = UDim2.new(1, -32, 0, 18)
+KeySub.Position = UDim2.new(0, 16, 0, 38)
+KeySub.BackgroundTransparency = 1
+KeySub.Font = Enum.Font.Gotham
+KeySub.TextSize = 11
+KeySub.TextColor3 = Color3.fromRGB(168, 214, 198)
+KeySub.TextXAlignment = Enum.TextXAlignment.Left
+KeySub.Text = "Owner account: adminran | Key: adminkuki"
+KeySub.Parent = KeyCard
+
+local AccountBoxFrame = Instance.new("Frame")
+AccountBoxFrame.Size = UDim2.new(1, -32, 0, 42)
+AccountBoxFrame.Position = UDim2.new(0, 16, 0, 64)
+AccountBoxFrame.Parent = KeyCard
+styleLoginGlass(AccountBoxFrame, 11, 0.48, 0.82)
+
+local AccountInput = Instance.new("TextBox")
+AccountInput.Size = UDim2.new(1, -20, 1, 0)
+AccountInput.Position = UDim2.new(0, 10, 0, 0)
+AccountInput.BackgroundTransparency = 1
+AccountInput.ClearTextOnFocus = false
+AccountInput.Font = Enum.Font.Gotham
+AccountInput.TextSize = 13
+AccountInput.TextColor3 = Color3.fromRGB(248, 250, 250)
+AccountInput.PlaceholderColor3 = Color3.fromRGB(145, 165, 160)
+AccountInput.PlaceholderText = "Account (adminran for owner)..."
+AccountInput.Text = ""
+AccountInput.TextXAlignment = Enum.TextXAlignment.Left
+AccountInput.Parent = AccountBoxFrame
+
+local KeyBoxFrame = Instance.new("Frame")
+KeyBoxFrame.Size = UDim2.new(1, -32, 0, 42)
+KeyBoxFrame.Position = UDim2.new(0, 16, 0, 114)
+KeyBoxFrame.Parent = KeyCard
+styleLoginGlass(KeyBoxFrame, 11, 0.48, 0.82)
+
+local KeyInput = Instance.new("TextBox")
+KeyInput.Size = UDim2.new(1, -20, 1, 0)
+KeyInput.Position = UDim2.new(0, 10, 0, 0)
+KeyInput.BackgroundTransparency = 1
+KeyInput.ClearTextOnFocus = false
+KeyInput.Font = Enum.Font.Gotham
+KeyInput.TextSize = 13
+KeyInput.TextColor3 = Color3.fromRGB(248, 250, 250)
+KeyInput.PlaceholderColor3 = Color3.fromRGB(145, 165, 160)
+KeyInput.PlaceholderText = "Enter key..."
+KeyInput.Text = ""
+KeyInput.TextXAlignment = Enum.TextXAlignment.Left
+KeyInput.Parent = KeyBoxFrame
+
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(1, -32, 0, 20)
+StatusLabel.Position = UDim2.new(0, 16, 0, 162)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Font = Enum.Font.GothamMedium
+StatusLabel.TextSize = 11
+StatusLabel.TextColor3 = Color3.fromRGB(92, 226, 178)
+StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+StatusLabel.Text = "User Key: " .. USER_KEY
+StatusLabel.Parent = KeyCard
+
+local UnlockBtn = Instance.new("TextButton")
+UnlockBtn.Size = UDim2.new(1, -32, 0, 42)
+UnlockBtn.Position = UDim2.new(0, 16, 0, 188)
+UnlockBtn.Font = Enum.Font.GothamBold
+UnlockBtn.TextSize = 14
+UnlockBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+UnlockBtn.Text = "LOGIN"
+UnlockBtn.Parent = KeyCard
+styleLoginGlass(UnlockBtn, 11, 0.24, 0.68)
+
+local CopyKeyBtn = Instance.new("TextButton")
+CopyKeyBtn.Size = UDim2.new(1, -32, 0, 34)
+CopyKeyBtn.Position = UDim2.new(0, 16, 0, 238)
+CopyKeyBtn.Font = Enum.Font.GothamMedium
+CopyKeyBtn.TextSize = 12
+CopyKeyBtn.TextColor3 = Color3.fromRGB(210, 224, 220)
+CopyKeyBtn.Text = "Copy User Key"
+CopyKeyBtn.Parent = KeyCard
+styleLoginGlass(CopyKeyBtn, 10, 0.56, 0.84)
+
+-- 2. MAIN FUNCTION HUB
+local MainHub = Instance.new("Frame")
+MainHub.Name = "MainHub"
+MainHub.Size = UDim2.new(0, 492, 0, 346)
+MainHub.Position = UDim2.new(0.5, -246, 0.5, -173)
+MainHub.Visible = false
+MainHub.Active = true
+MainHub.Parent = ScreenGui
+styleClipGlass(MainHub, 18, 0.24, 0.76)
+
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 44)
+TopBar.BackgroundTransparency = 1
+TopBar.Parent = MainHub
+makeDraggable(TopBar, MainHub)
+
+local HubTitle = Instance.new("TextLabel")
+HubTitle.Size = UDim2.new(0, 220, 1, 0)
+HubTitle.Position = UDim2.new(0, 14, 0, 0)
+HubTitle.BackgroundTransparency = 1
+HubTitle.Font = Enum.Font.GothamBold
+HubTitle.TextSize = 15
+HubTitle.TextColor3 = Color3.fromRGB(242, 245, 248)
+HubTitle.TextXAlignment = Enum.TextXAlignment.Left
+HubTitle.Text = "MM2 GLASS HUB"
+HubTitle.Parent = TopBar
+
+local TimerBadge = Instance.new("TextLabel")
+TimerBadge.Size = UDim2.new(0, 145, 0, 26)
+TimerBadge.Position = UDim2.new(1, -228, 0.5, -13)
+TimerBadge.Font = Enum.Font.GothamBold
+TimerBadge.TextSize = 11
+TimerBadge.TextColor3 = Color3.fromRGB(85, 225, 115)
+TimerBadge.Text = "Time: UNLIMITED"
+TimerBadge.Parent = TopBar
+styleClipGlass(TimerBadge, 13, 0.42, 0.78)
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 32, 0, 28)
+MinBtn.Position = UDim2.new(1, -76, 0.5, -14)
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 14
+MinBtn.TextColor3 = Color3.fromRGB(235, 240, 245)
+MinBtn.Text = "-"
+MinBtn.Parent = TopBar
+styleClipGlass(MinBtn, 14, 0.42, 0.78)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 32, 0, 28)
+CloseBtn.Position = UDim2.new(1, -38, 0.5, -14)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 13
+CloseBtn.TextColor3 = Color3.fromRGB(245, 92, 92)
+CloseBtn.Text = "X"
+CloseBtn.Parent = TopBar
+styleClipGlass(CloseBtn, 14, 0.42, 0.78)
+
+local Sidebar = Instance.new("ScrollingFrame")
+Sidebar.Size = UDim2.new(0, 122, 1, -56)
+Sidebar.Position = UDim2.new(0, 12, 0, 46)
+Sidebar.BackgroundTransparency = 1
+Sidebar.ScrollBarThickness = 3
+Sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
+Sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Sidebar.Parent = MainHub
+
+local ContentArea = Instance.new("Frame")
+ContentArea.Size = UDim2.new(1, -152, 1, -56)
+ContentArea.Position = UDim2.new(0, 140, 0, 46)
+ContentArea.Parent = MainHub
+styleClipGlass(ContentArea, 16, 0.34, 0.82)
+
+-- MM2 State
+local State = {
+	IsOwner = false,
+	CoinFarmEnabled = false,
+	AutoGrabGunEnabled = false,
+	SheriffAimLockEnabled = false,
+	KillAuraEnabled = false,
+	AutoBreakTrapEnabled = false,
+	AntiFlingEnabled = false,
+	SpeedEnabled = false,
+	SpeedValue = 26,
+	JumpEnabled = false,
+	JumpValue = 68,
+	InfiniteJumpEnabled = false,
+	FlyEnabled = false,
+	FlySpeed = 48,
+	NoclipEnabled = false,
+	FullbrightEnabled = false,
+	XrayWallsEnabled = false,
+	EspEnabled = false,
+	TracerEspEnabled = false,
+	CoinEspEnabled = false,
+	GunDropEspEnabled = false,
+	AntiAfkEnabled = true,
+}
+
+local SavedLighting = {
+	Brightness = Lighting.Brightness,
+	ClockTime = Lighting.ClockTime,
+	FogEnd = Lighting.FogEnd,
+	GlobalShadows = Lighting.GlobalShadows,
+}
+
+local function getPlayerTool(plr, toolName)
+	local char = plr.Character
+	local backpack = plr:FindFirstChild("Backpack")
+	if char and char:FindFirstChild(toolName) then
+		return char:FindFirstChild(toolName)
+	end
+	if backpack and backpack:FindFirstChild(toolName) then
+		return backpack:FindFirstChild(toolName)
+	end
+	return nil
+end
+
+local function getRoleForPlayer(plr)
+	if getPlayerTool(plr, "Knife") then
+		return "Murderer", Color3.fromRGB(255, 75, 75)
+	elseif getPlayerTool(plr, "Gun") then
+		return "Sheriff", Color3.fromRGB(70, 165, 255)
+	end
+	return "Innocent", Color3.fromRGB(85, 225, 115)
+end
+
+local function findMurdererPlayer()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and getPlayerTool(plr, "Knife") then
+			return plr
+		end
+	end
+	return nil
+end
+
+local function findSheriffPlayer()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and getPlayerTool(plr, "Gun") then
+			return plr
+		end
+	end
+	return nil
+end
+
+local function equipToolIfExists(toolName)
+	local tool = getPlayerTool(LocalPlayer, toolName)
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if tool and hum and tool.Parent ~= char then
+		hum:EquipTool(tool)
+	end
+	return getPlayerTool(LocalPlayer, toolName)
+end
+
+local function clearVisuals()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then
+			local hl = plr.Character:FindFirstChild("MM2_Glass_HL")
+			if hl then
+				hl:Destroy()
+			end
+			local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				local tag = hrp:FindFirstChild("MM2_Glass_Tag")
+				if tag then tag:Destroy() end
+				local beam = hrp:FindFirstChild("MM2_Tracer_Beam")
+				if beam then beam:Destroy() end
+				local att = hrp:FindFirstChild("MM2_Tracer_Att")
+				if att then att:Destroy() end
+			end
+		end
+	end
+	if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+		local rootAtt = LocalPlayer.Character.HumanoidRootPart:FindFirstChild("MM2_Local_Att")
+		if rootAtt then
+			rootAtt:Destroy()
+		end
+	end
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj.Name == "MM2_GunDrop_Esp" or obj.Name == "MM2_Coin_Esp" then
+			obj:Destroy()
+		end
+	end
+end
+
+local function setXrayWalls(enabled)
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and obj.CanCollide and obj.Transparency < 0.75 then
+			local isCharPart = obj:FindFirstAncestorOfClass("Model") and obj:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid")
+			if not isCharPart and obj.Size.Magnitude > 8 then
+				if enabled then
+					if obj:GetAttribute("OrigTrans") == nil then
+						obj:SetAttribute("OrigTrans", obj.Transparency)
+					end
+					obj.Transparency = 0.65
+				else
+					local orig = obj:GetAttribute("OrigTrans")
+					if orig ~= nil then
+						obj.Transparency = orig
+					end
+				end
+			end
+		end
+	end
+end
+
+local function setFullbright(enabled)
+	if enabled then
+		Lighting.Brightness = 2
+		Lighting.ClockTime = 14
+		Lighting.FogEnd = 100000
+		Lighting.GlobalShadows = false
+	else
+		Lighting.Brightness = SavedLighting.Brightness
+		Lighting.ClockTime = SavedLighting.ClockTime
+		Lighting.FogEnd = SavedLighting.FogEnd
+		Lighting.GlobalShadows = SavedLighting.GlobalShadows
+	end
+end
+
+local function findDroppedGunPart()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and (obj.Name == "GunDrop" or (obj.Parent and obj.Parent.Name == "GunDrop")) then
+			return obj
+		end
+	end
+	return nil
+end
+
+local function updateVisuals()
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local localAtt = nil
+	if myRoot and State.TracerEspEnabled then
+		localAtt = myRoot:FindFirstChild("MM2_Local_Att")
+		if not localAtt then
+			localAtt = Instance.new("Attachment")
+			localAtt.Name = "MM2_Local_Att"
+			localAtt.Parent = myRoot
+		end
+	end
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+			local role, col = getRoleForPlayer(plr)
+
+			if State.EspEnabled then
+				local hl = plr.Character:FindFirstChild("MM2_Glass_HL")
+				if not hl then
+					hl = Instance.new("Highlight")
+					hl.Name = "MM2_Glass_HL"
+					hl.FillTransparency = 0.65
+					hl.OutlineTransparency = 0.1
+					hl.Parent = plr.Character
+				end
+				hl.FillColor = col
+				hl.OutlineColor = col
+
+				if hrp then
+					local tag = hrp:FindFirstChild("MM2_Glass_Tag")
+					if not tag then
+						tag = Instance.new("BillboardGui")
+						tag.Name = "MM2_Glass_Tag"
+						tag.Size = UDim2.new(0, 126, 0, 22)
+						tag.StudsOffset = Vector3.new(0, 3.2, 0)
+						tag.AlwaysOnTop = true
+						tag.Parent = hrp
+
+						local lbl = Instance.new("TextLabel")
+						lbl.Name = "RoleLabel"
+						lbl.Size = UDim2.new(1, 0, 1, 0)
+						lbl.BackgroundTransparency = 0.45
+						lbl.BackgroundColor3 = Color3.fromRGB(15, 18, 24)
+						lbl.Font = Enum.Font.GothamBold
+						lbl.TextSize = 11
+						lbl.Parent = tag
+
+						local c = Instance.new("UICorner")
+						c.CornerRadius = UDim.new(0, 6)
+						c.Parent = lbl
+					end
+					local lbl = tag:FindFirstChild("RoleLabel")
+					if lbl then
+						local dist = myRoot and math.floor((hrp.Position - myRoot.Position).Magnitude) or 0
+						lbl.Text = string.format("%s [%s] %dm", plr.DisplayName, role, dist)
+						lbl.TextColor3 = col
+					end
+				end
+			else
+				local hl = plr.Character:FindFirstChild("MM2_Glass_HL")
+				if hl then hl:Destroy() end
+				local tag = hrp and hrp:FindFirstChild("MM2_Glass_Tag")
+				if tag then tag:Destroy() end
+			end
+
+			if State.TracerEspEnabled and hrp and localAtt and (role == "Murderer" or role == "Sheriff") then
+				local targetAtt = hrp:FindFirstChild("MM2_Tracer_Att")
+				if not targetAtt then
+					targetAtt = Instance.new("Attachment")
+					targetAtt.Name = "MM2_Tracer_Att"
+					targetAtt.Parent = hrp
+				end
+				local beam = hrp:FindFirstChild("MM2_Tracer_Beam")
+				if not beam then
+					beam = Instance.new("Beam")
+					beam.Name = "MM2_Tracer_Beam"
+					beam.Width0 = 0.12
+					beam.Width1 = 0.12
+					beam.FaceCamera = true
+					beam.Parent = hrp
+				end
+				beam.Attachment0 = localAtt
+				beam.Attachment1 = targetAtt
+				beam.Color = ColorSequence.new(col)
+			elseif hrp then
+				local beam = hrp:FindFirstChild("MM2_Tracer_Beam")
+				if beam then beam:Destroy() end
+			end
+		end
+	end
+
+	local gunPart = findDroppedGunPart()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj.Name == "MM2_GunDrop_Esp" and obj.Parent ~= gunPart then
+			obj:Destroy()
+		end
+		if obj.Name == "MM2_Coin_Esp" and not State.CoinEspEnabled then
+			obj:Destroy()
+		end
+	end
+	if State.GunDropEspEnabled and gunPart and not gunPart:FindFirstChild("MM2_GunDrop_Esp") then
+		local box = Instance.new("SelectionBox")
+		box.Name = "MM2_GunDrop_Esp"
+		box.Adornee = gunPart
+		box.Color3 = Color3.fromRGB(80, 185, 255)
+		box.LineThickness = 0.05
+		box.Parent = gunPart
+	end
+	if State.CoinEspEnabled then
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("BasePart") and string.find(string.lower(obj.Name), "coin") and not obj:FindFirstChild("MM2_Coin_Esp") then
+				local box = Instance.new("SelectionBox")
+				box.Name = "MM2_Coin_Esp"
+				box.Adornee = obj
+				box.Color3 = Color3.fromRGB(255, 215, 65)
+				box.LineThickness = 0.03
+				box.Parent = obj
+			end
+		end
+	end
+end
+
+local function teleportTo(cframe)
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if hrp and cframe then
+		hrp.CFrame = cframe + Vector3.new(0, 3, 0)
+	end
+end
+
+local function findNearestCoinPart(hrp)
+	local bestPart = nil
+	local bestDist = math.huge
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and string.find(string.lower(obj.Name), "coin") then
+			local d = (obj.Position - hrp.Position).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestPart = obj
+			end
+		end
+	end
+	return bestPart
+end
+
+local function findActiveMapSpawn()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and (obj.Name == "Spawns" or string.find(string.lower(obj.Name), "mapspawn")) then
+			return obj
+		end
+	end
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and string.find(string.lower(obj.Name), "coin") then
+			return obj
+		end
+	end
+	return nil
+end
+
+local function fireSheriffShotAtMurderer()
+	local murderer = findMurdererPlayer()
+	local mChar = murderer and murderer.Character
+	local mRoot = mChar and (mChar:FindFirstChild("HumanoidRootPart") or mChar:FindFirstChild("Head"))
+	if not mRoot then
+		return
+	end
+
+	local gun = equipToolIfExists("Gun")
+	if not gun then
+		return
+	end
+
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if myRoot then
+		myRoot.CFrame = CFrame.lookAt(myRoot.Position, Vector3.new(mRoot.Position.X, myRoot.Position.Y, mRoot.Position.Z))
+	end
+
+	local targetPos = mRoot.Position
+	for _, desc in ipairs(gun:GetDescendants()) do
+		if desc:IsA("RemoteEvent") then
+			pcall(function()
+				desc:FireServer(targetPos, mRoot)
+			end)
+			pcall(function()
+				desc:FireServer(mRoot.CFrame, targetPos)
+			end)
+		end
+	end
+
+	if typeof(gun.Activate) == "function" then
+		pcall(function()
+			gun:Activate()
+		end)
+	end
+end
+
+local function pullAllAndKillAsMurderer()
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not myRoot then
+		return
+	end
+
+	local knife = equipToolIfExists("Knife")
+	local frontPos = myRoot.CFrame * CFrame.new(0, 0, -3.5)
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local tRoot = plr.Character:FindFirstChild("HumanoidRootPart")
+			local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
+			if tRoot and tHum and tHum.Health > 0 then
+				tRoot.Anchored = false
+				tRoot.CFrame = frontPos
+			end
+		end
+	end
+
+	for _ = 1, 5 do
+		if knife and typeof(knife.Activate) == "function" then
+			pcall(function()
+				knife:Activate()
+			end)
+		end
+		task.wait(0.08)
+	end
+end
+
+local function flingTargetPlayer(targetPlr)
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local tChar = targetPlr and targetPlr.Character
+	local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
+	if not myRoot or not tRoot then
+		return
+	end
+
+	local oldCFrame = myRoot.CFrame
+	local bv = Instance.new("BodyAngularVelocity")
+	bv.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+	bv.AngularVelocity = Vector3.new(0, 9999, 0)
+	bv.Parent = myRoot
+
+	local start = os.clock()
+	while os.clock() - start < 1.2 and tRoot.Parent and myRoot.Parent do
+		myRoot.CFrame = tRoot.CFrame
+		RunService.Heartbeat:Wait()
+	end
+
+	bv:Destroy()
+	myRoot.AssemblyLinearVelocity = Vector3.zero
+	myRoot.AssemblyAngularVelocity = Vector3.zero
+	if oldCFrame then
+		myRoot.CFrame = oldCFrame
+	end
+end
+
+-- Pages & Tabs
+local pages = {}
+local tabButtons = {}
+local tabOrderCount = 0
+
+local function createPage(name)
+	local p = Instance.new("ScrollingFrame")
+	p.Name = name .. "_Page"
+	p.Size = UDim2.new(1, -12, 1, -12)
+	p.Position = UDim2.new(0, 6, 0, 6)
+	p.BackgroundTransparency = 1
+	p.ScrollBarThickness = 4
+	p.ScrollBarImageColor3 = Color3.fromRGB(185, 195, 205)
+	p.CanvasSize = UDim2.new(0, 0, 0, 0)
+	p.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	p.Visible = false
+	p.Parent = ContentArea
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = p
+
+	pages[name] = p
+	return p
+end
+
+local function selectPage(name)
+	for k, p in pairs(pages) do
+		p.Visible = (k == name)
+	end
+	for k, btn in pairs(tabButtons) do
+		local active = (k == name)
+		btn.TextColor3 = active and Color3.fromRGB(245, 250, 248) or Color3.fromRGB(175, 182, 190)
+		btn.BackgroundColor3 = active and Color3.fromRGB(48, 86, 58) or Color3.fromRGB(20, 22, 24)
+	end
+end
+
+local function addTab(name)
+	tabOrderCount += 1
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -12, 0, 34)
+	btn.Position = UDim2.new(0, 6, 0, 8 + (tabOrderCount - 1) * 40)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(175, 182, 190)
+	btn.Text = name
+	btn.Parent = Sidebar
+	styleClipGlass(btn, 17, 0.32, 0.78)
+
+	btn.MouseButton1Click:Connect(function()
+		selectPage(name)
+	end)
+	tabButtons[name] = btn
+	return createPage(name)
+end
+
+local function addSectionHeader(parent, titleText)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -4, 0, 20)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 11
+	lbl.TextColor3 = Color3.fromRGB(120, 230, 155)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Text = "  " .. titleText
+	lbl.Parent = parent
+end
+
+local function addToggle(parent, labelText, initial, onToggle)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -4, 0, 38)
+	row.Parent = parent
+	styleClipGlass(row, 14, 0.36, 0.80)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -78, 1, 0)
+	lbl.Position = UDim2.new(0, 12, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 12
+	lbl.TextColor3 = Color3.fromRGB(238, 242, 245)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Text = labelText
+	lbl.Parent = row
+
+	local active = initial or false
+	local track = Instance.new("TextButton")
+	track.Size = UDim2.new(0, 56, 0, 26)
+	track.Position = UDim2.new(1, -66, 0.5, -13)
+	track.Text = ""
+	track.AutoButtonColor = false
+	track.Parent = row
+	styleClipGlass(track, 13, 0.15, 0.65)
+
+	local fillBar = Instance.new("Frame")
+	fillBar.Size = UDim2.new(1, -6, 1, -6)
+	fillBar.Position = UDim2.new(0, 3, 0, 3)
+	fillBar.BorderSizePixel = 0
+	fillBar.Parent = track
+
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(1, 0)
+	fillCorner.Parent = fillBar
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Position = UDim2.new(0, 3, 0.5, -10)
+	knob.BackgroundColor3 = Color3.fromRGB(246, 248, 250)
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 3
+	knob.Parent = track
+
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(1, 0)
+	knobCorner.Parent = knob
+
+	local function refreshVisual(instant)
+		local targetKnobPos = active and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+		local targetFillColor = active and Color3.fromRGB(68, 214, 98) or Color3.fromRGB(224, 52, 52)
+		if instant then
+			knob.Position = targetKnobPos
+			fillBar.BackgroundColor3 = targetFillColor
+		else
+			TweenService:Create(knob, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetKnobPos }):Play()
+			TweenService:Create(fillBar, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = targetFillColor }):Play()
+		end
+	end
+	refreshVisual(true)
+
+	track.MouseButton1Click:Connect(function()
+		active = not active
+		refreshVisual(false)
+		onToggle(active)
+	end)
+end
+
+local function addActionButton(parent, labelText, onClick)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -4, 0, 36)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(238, 244, 248)
+	btn.Text = labelText
+	btn.Parent = parent
+	styleClipGlass(btn, 14, 0.30, 0.75)
+
+	btn.MouseButton1Click:Connect(onClick)
+end
+
+-- Build Tabs: Main, ESP, Teleport, Misc, Credits
+local mainPage = addTab("Main")
+local espPage = addTab("ESP")
+local tpPage = addTab("Teleport")
+local miscPage = addTab("Misc")
+local creditsPage = addTab("Credits")
+
+-- MAIN TAB (Sheriff, Murderer, Innocent & Farm)
+addSectionHeader(mainPage, "SHERIFF FUNCTIONS")
+addToggle(mainPage, "Sheriff Aim Lock (Murderer)", false, function(v)
+	State.SheriffAimLockEnabled = v
+end)
+
+addActionButton(mainPage, "Sheriff: Shoot Murderer", function()
+	fireSheriffShotAtMurderer()
+end)
+
+addToggle(mainPage, "Auto Grab Dropped Gun", false, function(v)
+	State.AutoGrabGunEnabled = v
+end)
+
+addSectionHeader(mainPage, "MURDERER FUNCTIONS")
+addActionButton(mainPage, "Murderer: Pull All & Kill All", function()
+	pullAllAndKillAsMurderer()
+end)
+
+addToggle(mainPage, "Knife Kill Aura (12 Studs)", false, function(v)
+	State.KillAuraEnabled = v
+end)
+
+addSectionHeader(mainPage, "FARM & SURVIVAL")
+addToggle(mainPage, "Coin Farm (Nearest)", false, function(v)
+	State.CoinFarmEnabled = v
+end)
+
+addToggle(mainPage, "Auto Break Murderer Traps", false, function(v)
+	State.AutoBreakTrapEnabled = v
+end)
+
+addActionButton(mainPage, "Fling Murderer", function()
+	local m = findMurdererPlayer()
+	if m then
+		flingTargetPlayer(m)
+	end
+end)
+
+-- ESP TAB
+addSectionHeader(espPage, "PLAYER & ITEM ESP")
+addToggle(espPage, "Role ESP + Distance (M / S / I)", false, function(v)
+	State.EspEnabled = v
+	updateVisuals()
+end)
+
+addToggle(espPage, "Murderer & Sheriff Tracer Lines", false, function(v)
+	State.TracerEspEnabled = v
+	updateVisuals()
+end)
+
+addToggle(espPage, "Gun Drop ESP Box", false, function(v)
+	State.GunDropEspEnabled = v
+	updateVisuals()
+end)
+
+addToggle(espPage, "Coin ESP Highlight", false, function(v)
+	State.CoinEspEnabled = v
+	updateVisuals()
+end)
+
+addToggle(espPage, "X-Ray Walls (See Through)", false, function(v)
+	State.XrayWallsEnabled = v
+	setXrayWalls(v)
+end)
+
+-- TELEPORT TAB
+addSectionHeader(tpPage, "QUICK TELEPORTS")
+addActionButton(tpPage, "TP to Dropped Gun", function()
+	local gunPart = findDroppedGunPart()
+	if gunPart then
+		teleportTo(gunPart.CFrame)
+	end
+end)
+
+addActionButton(tpPage, "TP to Murderer", function()
+	local m = findMurdererPlayer()
+	local mRoot = m and m.Character and m.Character:FindFirstChild("HumanoidRootPart")
+	if mRoot then
+		teleportTo(mRoot.CFrame)
+	end
+end)
+
+addActionButton(tpPage, "TP to Sheriff", function()
+	local s = findSheriffPlayer()
+	local sRoot = s and s.Character and s.Character:FindFirstChild("HumanoidRootPart")
+	if sRoot then
+		teleportTo(sRoot.CFrame)
+	end
+end)
+
+addActionButton(tpPage, "TP to Active Map", function()
+	local mapPart = findActiveMapSpawn()
+	if mapPart then
+		teleportTo(mapPart.CFrame)
+	end
+end)
+
+addActionButton(tpPage, "TP to Lobby Spawn", function()
+	local spawn = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+	if spawn then
+		teleportTo(spawn.CFrame)
+	end
+end)
+
+addActionButton(tpPage, "TP Safe Spot (Sky Platform)", function()
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		local plat = workspace:FindFirstChild("MM2_SafePlat")
+		if not plat then
+			plat = Instance.new("Part")
+			plat.Name = "MM2_SafePlat"
+			plat.Size = Vector3.new(24, 1, 24)
+			plat.Anchored = true
+			plat.Transparency = 0.45
+			plat.Color3 = Color3.fromRGB(40, 180, 120)
+			plat.Position = Vector3.new(0, 350, 0)
+			plat.Parent = workspace
+		end
+		hrp.CFrame = plat.CFrame + Vector3.new(0, 4, 0)
+	end
+end)
+
+-- MISC TAB
+addSectionHeader(miscPage, "MOVEMENT & PROTECTION")
+addToggle(miscPage, "Speed Boost (26)", false, function(v)
+	State.SpeedEnabled = v
+end)
+
+addToggle(miscPage, "High Jump (68)", false, function(v)
+	State.JumpEnabled = v
+end)
+
+addToggle(miscPage, "Infinite Air Jump", false, function(v)
+	State.InfiniteJumpEnabled = v
+end)
+
+addToggle(miscPage, "Fly Mode (Camera Direction)", false, function(v)
+	State.FlyEnabled = v
+end)
+
+addToggle(miscPage, "Noclip (Walk Through Walls)", false, function(v)
+	State.NoclipEnabled = v
+end)
+
+addToggle(miscPage, "Anti-Fling Protection", false, function(v)
+	State.AntiFlingEnabled = v
+end)
+
+addToggle(miscPage, "Fullbright (No Dark Maps)", false, function(v)
+	State.FullbrightEnabled = v
+	setFullbright(v)
+end)
+
+addToggle(miscPage, "Anti-AFK Guard", true, function(v)
+	State.AntiAfkEnabled = v
+end)
+
+-- CREDITS TAB
+local ProfileCard = Instance.new("Frame")
+ProfileCard.Size = UDim2.new(1, -4, 0, 118)
+ProfileCard.Parent = creditsPage
+styleClipGlass(ProfileCard, 16, 0.30, 0.72)
+
+local AvatarFrame = Instance.new("Frame")
+AvatarFrame.Size = UDim2.new(0, 74, 0, 74)
+AvatarFrame.Position = UDim2.new(0, 12, 0.5, -37)
+AvatarFrame.Parent = ProfileCard
+styleClipGlass(AvatarFrame, 16, 0.22, 0.65)
+
+local AvatarImg = Instance.new("ImageLabel")
+AvatarImg.Size = UDim2.new(1, -6, 1, -6)
+AvatarImg.Position = UDim2.new(0, 3, 0, 3)
+AvatarImg.BackgroundTransparency = 1
+AvatarImg.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(LocalPlayer.UserId) .. "&w=150&h=150"
+AvatarImg.Parent = AvatarFrame
+
+local AvatarCorner = Instance.new("UICorner")
+AvatarCorner.CornerRadius = UDim.new(0, 14)
+AvatarCorner.Parent = AvatarImg
+
+local OwnerTagLabel = Instance.new("TextLabel")
+OwnerTagLabel.Size = UDim2.new(1, -104, 0, 24)
+OwnerTagLabel.Position = UDim2.new(0, 96, 0, 16)
+OwnerTagLabel.BackgroundTransparency = 1
+OwnerTagLabel.Font = Enum.Font.GothamBold
+OwnerTagLabel.TextSize = 16
+OwnerTagLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+OwnerTagLabel.TextXAlignment = Enum.TextXAlignment.Left
+OwnerTagLabel.Text = OWNER_ROLE_LABEL
+OwnerTagLabel.Parent = ProfileCard
+applyRainbowText(OwnerTagLabel, 0.5)
+
+local ProfileNameLabel = Instance.new("TextLabel")
+ProfileNameLabel.Size = UDim2.new(1, -104, 0, 24)
+ProfileNameLabel.Position = UDim2.new(0, 96, 0, 42)
+ProfileNameLabel.BackgroundTransparency = 1
+ProfileNameLabel.Font = Enum.Font.GothamBold
+ProfileNameLabel.TextSize = 15
+ProfileNameLabel.TextColor3 = Color3.fromRGB(240, 246, 250)
+ProfileNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+ProfileNameLabel.Text = OWNER_DISPLAY
+ProfileNameLabel.Parent = ProfileCard
+
+local ProfileSubLabel = Instance.new("TextLabel")
+ProfileSubLabel.Size = UDim2.new(1, -104, 0, 22)
+ProfileSubLabel.Position = UDim2.new(0, 96, 0, 68)
+ProfileSubLabel.BackgroundTransparency = 1
+ProfileSubLabel.Font = Enum.Font.Gotham
+ProfileSubLabel.TextSize = 12
+ProfileSubLabel.TextColor3 = Color3.fromRGB(165, 185, 198)
+ProfileSubLabel.TextXAlignment = Enum.TextXAlignment.Left
+ProfileSubLabel.Text = "Account: " .. OWNER_ACCOUNT .. " • Delta Mobile"
+ProfileSubLabel.Parent = ProfileCard
+
+-- OWNER KEY MANAGER TAB
+local keyManagerPage = createPage("Key Manager")
+local keyManagerTabBtn = nil
+local unitButtons = {}
+local GeneratedOutputBox = nil
+local GeneratedInfoLabel = nil
+
+local function buildOwnerKeyManagerTab()
+	if keyManagerTabBtn then
+		return
+	end
+	tabOrderCount += 1
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -12, 0, 34)
+	btn.Position = UDim2.new(0, 6, 0, 8 + (tabOrderCount - 1) * 40)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
+	btn.TextColor3 = Color3.fromRGB(255, 215, 120)
+	btn.Text = "Key Manager"
+	btn.Parent = Sidebar
+	styleClipGlass(btn, 17, 0.30, 0.68)
+
+	btn.MouseButton1Click:Connect(function()
+		selectPage("Key Manager")
+	end)
+	keyManagerTabBtn = btn
+
+	local unitRow = Instance.new("Frame")
+	unitRow.Size = UDim2.new(1, -4, 0, 36)
+	unitRow.Parent = keyManagerPage
+	styleClipGlass(unitRow, 14, 0.36, 0.80)
+
+	local unitLayout = Instance.new("UIListLayout")
+	unitLayout.FillDirection = Enum.FillDirection.Horizontal
+	unitLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	unitLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	unitLayout.Padding = UDim.new(0, 4)
+	unitLayout.Parent = unitRow
+
+	local function refreshUnits()
+		for label, b in pairs(unitButtons) do
+			b.TextColor3 = (label == SelectedUnit) and Color3.fromRGB(85, 225, 115) or Color3.fromRGB(190, 205, 215)
+		end
+	end
+
+	for _, entry in ipairs(TimeUnits) do
+		local ub = Instance.new("TextButton")
+		ub.Size = UDim2.new(0, 54, 0, 24)
+		ub.Font = Enum.Font.GothamBold
+		ub.TextSize = 10
+		ub.Text = entry.label
+		ub.Parent = unitRow
+		styleClipGlass(ub, 12, 0.35, 0.75)
+		unitButtons[entry.label] = ub
+
+		ub.MouseButton1Click:Connect(function()
+			SelectedUnit = entry.label
+			refreshUnits()
+		end)
+	end
+	refreshUnits()
+
+	local amountRow = Instance.new("Frame")
+	amountRow.Size = UDim2.new(1, -4, 0, 38)
+	amountRow.Parent = keyManagerPage
+	styleClipGlass(amountRow, 14, 0.36, 0.80)
+
+	local amountLabel = Instance.new("TextLabel")
+	amountLabel.Size = UDim2.new(0, 96, 1, 0)
+	amountLabel.Position = UDim2.new(0, 10, 0, 0)
+	amountLabel.BackgroundTransparency = 1
+	amountLabel.Font = Enum.Font.GothamMedium
+	amountLabel.TextSize = 12
+	amountLabel.TextColor3 = Color3.fromRGB(235, 240, 245)
+	amountLabel.TextXAlignment = Enum.TextXAlignment.Left
+	amountLabel.Text = "จำนวนเวลา:"
+	amountLabel.Parent = amountRow
+
+	local amountInput = Instance.new("TextBox")
+	amountInput.Size = UDim2.new(1, -116, 0, 28)
+	amountInput.Position = UDim2.new(0, 106, 0.5, -14)
+	amountInput.ClearTextOnFocus = false
+	amountInput.Font = Enum.Font.GothamBold
+	amountInput.TextSize = 13
+	amountInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+	amountInput.PlaceholderText = "ใส่ตัวเลข เช่น 30"
+	amountInput.Text = "30"
+	amountInput.Parent = amountRow
+	styleClipGlass(amountInput, 12, 0.32, 0.72)
+
+	GeneratedInfoLabel = Instance.new("TextLabel")
+	GeneratedInfoLabel.Size = UDim2.new(1, -4, 0, 20)
+	GeneratedInfoLabel.BackgroundTransparency = 1
+	GeneratedInfoLabel.Font = Enum.Font.GothamMedium
+	GeneratedInfoLabel.TextSize = 11
+	GeneratedInfoLabel.TextColor3 = Color3.fromRGB(85, 225, 115)
+	GeneratedInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+	GeneratedInfoLabel.Text = "เวลาจะเริ่มนับเมื่อนำไปล็อกอินครั้งแรก"
+	GeneratedInfoLabel.Parent = keyManagerPage
+
+	local genBtn = Instance.new("TextButton")
+	genBtn.Size = UDim2.new(1, -4, 0, 36)
+	genBtn.Font = Enum.Font.GothamBold
+	genBtn.TextSize = 12
+	genBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	genBtn.Text = "สร้างคีย์ (Generate Key)"
+	genBtn.Parent = keyManagerPage
+	styleClipGlass(genBtn, 14, 0.28, 0.68)
+
+	GeneratedOutputBox = Instance.new("TextBox")
+	GeneratedOutputBox.Size = UDim2.new(1, -4, 0, 36)
+	GeneratedOutputBox.ClearTextOnFocus = false
+	GeneratedOutputBox.TextEditable = false
+	GeneratedOutputBox.Font = Enum.Font.GothamBold
+	GeneratedOutputBox.TextSize = 12
+	GeneratedOutputBox.TextColor3 = Color3.fromRGB(85, 225, 115)
+	GeneratedOutputBox.Text = ""
+	GeneratedOutputBox.PlaceholderText = "คีย์ที่สร้างจะแสดงที่นี่"
+	GeneratedOutputBox.Parent = keyManagerPage
+	styleClipGlass(GeneratedOutputBox, 14, 0.36, 0.78)
+
+	local copyGenBtn = Instance.new("TextButton")
+	copyGenBtn.Size = UDim2.new(1, -4, 0, 34)
+	copyGenBtn.Font = Enum.Font.GothamBold
+	copyGenBtn.TextSize = 12
+	copyGenBtn.TextColor3 = Color3.fromRGB(220, 240, 255)
+	copyGenBtn.Text = "คัดลอกคีย์ล่าสุด"
+	copyGenBtn.Parent = keyManagerPage
+	styleClipGlass(copyGenBtn, 14, 0.34, 0.76)
+
+	genBtn.MouseButton1Click:Connect(function()
+		local num = tonumber(amountInput.Text)
+		if not num or num <= 0 then
+			GeneratedInfoLabel.TextColor3 = Color3.fromRGB(245, 92, 92)
+			GeneratedInfoLabel.Text = "กรอกตัวเลขจำนวนเวลามากกว่า 0"
+			return
+		end
+		local cleanAmount = math.floor(num)
+		local totalSeconds = cleanAmount * getUnitSeconds(SelectedUnit)
+		local newKey = generateRandomKey(cleanAmount, SelectedUnit)
+		GeneratedKeys[newKey] = {
+			durationSeconds = totalSeconds,
+			activatedAt = nil,
+			expiresAt = nil,
+		}
+		GeneratedOutputBox.Text = newKey
+		GeneratedInfoLabel.TextColor3 = Color3.fromRGB(85, 225, 115)
+		GeneratedInfoLabel.Text = string.format("สร้างคีย์ %d %s (ยังไม่เริ่มนับเวลา)", cleanAmount, SelectedUnit)
+	end)
+
+	copyGenBtn.MouseButton1Click:Connect(function()
+		if GeneratedOutputBox.Text ~= "" and setclipboard then
+			setclipboard(GeneratedOutputBox.Text)
+			GeneratedInfoLabel.Text = "คัดลอกคีย์แล้ว: " .. GeneratedOutputBox.Text
+		end
+	end)
+end
+
+selectPage("Main")
+
+-- Key Gate Logic
+UnlockBtn.MouseButton1Click:Connect(function()
+	local acc = string.gsub(AccountInput.Text, "^%s*(.-)%s*$", "%1")
+	local enteredKey = string.gsub(KeyInput.Text, "^%s*(.-)%s*$", "%1")
+	local now = os.time()
+
+	local isOwnerLogin = (string.lower(acc) == string.lower(OWNER_ACCOUNT)) and (enteredKey == OWNER_KEY)
+	local genEntry = GeneratedKeys[enteredKey]
+
+	if isOwnerLogin then
+		State.IsOwner = true
+		ActiveSessionExpiry = nil
+		buildOwnerKeyManagerTab()
+		HubTitle.Text = "MM2 GLASS HUB [OWNER]"
+		StatusLabel.TextColor3 = Color3.fromRGB(92, 226, 178)
+		StatusLabel.Text = "Owner account verified."
+		TweenService:Create(KeyCard, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
+		task.wait(0.18)
+		KeyCard.Visible = false
+		MainHub.Visible = true
+		return
+	end
+
+	if genEntry then
+		if not genEntry.activatedAt then
+			genEntry.activatedAt = now
+			genEntry.expiresAt = now + genEntry.durationSeconds
+		end
+		if now >= genEntry.expiresAt then
+			StatusLabel.TextColor3 = Color3.fromRGB(245, 92, 92)
+			StatusLabel.Text = "Key expired."
+			return
+		end
+		ActiveSessionExpiry = genEntry.expiresAt
+		StatusLabel.TextColor3 = Color3.fromRGB(92, 226, 178)
+		StatusLabel.Text = "Key activated. Timer running."
+		TweenService:Create(KeyCard, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
+		task.wait(0.18)
+		KeyCard.Visible = false
+		MainHub.Visible = true
+		return
+	end
+
+	if enteredKey == USER_KEY then
+		ActiveSessionExpiry = nil
+		StatusLabel.TextColor3 = Color3.fromRGB(92, 226, 178)
+		StatusLabel.Text = "Key accepted."
+		TweenService:Create(KeyCard, TweenInfo.new(0.18), {BackgroundTransparency = 1}):Play()
+		task.wait(0.18)
+		KeyCard.Visible = false
+		MainHub.Visible = true
+		return
+	end
+
+	StatusLabel.TextColor3 = Color3.fromRGB(245, 92, 92)
+	StatusLabel.Text = "Invalid account or key."
+end)
+
+CopyKeyBtn.MouseButton1Click:Connect(function()
+	if setclipboard then
+		setclipboard(USER_KEY)
+		StatusLabel.TextColor3 = Color3.fromRGB(92, 226, 178)
+		StatusLabel.Text = "Copied: " .. USER_KEY
+	end
+end)
+
+-- Minimise & Close
+local minimised = false
+MinBtn.MouseButton1Click:Connect(function()
+	minimised = not minimised
+	Sidebar.Visible = not minimised
+	ContentArea.Visible = not minimised
+	MainHub.Size = minimised and UDim2.new(0, 492, 0, 46) or UDim2.new(0, 492, 0, 346)
+	MinBtn.Text = minimised and "+" or "-"
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+	State.EspEnabled = false
+	State.TracerEspEnabled = false
+	State.CoinEspEnabled = false
+	State.GunDropEspEnabled = false
+	State.CoinFarmEnabled = false
+	State.AutoGrabGunEnabled = false
+	State.SheriffAimLockEnabled = false
+	State.KillAuraEnabled = false
+	State.AutoBreakTrapEnabled = false
+	State.FlyEnabled = false
+	State.NoclipEnabled = false
+	setXrayWalls(false)
+	setFullbright(false)
+	clearVisuals()
+	ScreenGui:Destroy()
+end)
+
+-- Infinite Jump & Anti-AFK
+UserInputService.JumpRequest:Connect(function()
+	if State.InfiniteJumpEnabled and LocalPlayer.Character then
+		local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end
+end)
+
+LocalPlayer.Idled:Connect(function()
+	if State.AntiAfkEnabled then
+		local vu = game:FindService("VirtualUser")
+		if vu then
+			vu:CaptureController()
+			vu:ClickButton2(Vector2.zero)
+		end
+	end
+end)
+
+-- Runtime Loop
+local lastVisualTick = 0
+local lastFarmTick = 0
+local lastAuraTick = 0
+
+RunService.Stepped:Connect(function()
+	local char = LocalPlayer.Character
+	if not char then
+		return
+	end
+	if State.NoclipEnabled then
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+	end
+	if State.AntiFlingEnabled then
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer and plr.Character then
+				for _, part in ipairs(plr.Character:GetDescendants()) do
+					if part:IsA("BasePart") then
+						part.CanCollide = false
+						part.AssemblyAngularVelocity = Vector3.zero
+					end
+				end
+			end
+		end
+	end
+end)
+
+RunService.Heartbeat:Connect(function(dt)
+	local now = os.clock()
+	local unixNow = os.time()
+
+	if ActiveSessionExpiry then
+		local rem = ActiveSessionExpiry - unixNow
+		if rem <= 0 then
+			TimerBadge.Text = "Time: EXPIRED"
+			State.CoinFarmEnabled = false
+			State.AutoGrabGunEnabled = false
+			State.SheriffAimLockEnabled = false
+			State.KillAuraEnabled = false
+			State.EspEnabled = false
+			State.TracerEspEnabled = false
+			State.CoinEspEnabled = false
+			State.GunDropEspEnabled = false
+			clearVisuals()
+			MainHub.Visible = false
+			KeyCard.Visible = true
+			KeyCard.BackgroundTransparency = 0.22
+			StatusLabel.TextColor3 = Color3.fromRGB(245, 92, 92)
+			StatusLabel.Text = "Key time expired."
+			return
+		end
+		TimerBadge.Text = "Time: " .. formatRemaining(rem)
+	else
+		TimerBadge.Text = State.IsOwner and "OWNER ACCESS" or "Time: UNLIMITED"
+	end
+
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	if hum then
+		if State.SpeedEnabled then
+			hum.WalkSpeed = State.SpeedValue
+		end
+		if State.JumpEnabled then
+			hum.UseJumpPower = true
+			hum.JumpPower = State.JumpValue
+		end
+	end
+
+	if State.FlyEnabled and hrp and hum and Camera then
+		local moveDir = hum.MoveDirection
+		if moveDir.Magnitude > 0 then
+			local camLook = Camera.CFrame.LookVector
+			local flyVec = (moveDir + Vector3.new(0, camLook.Y * 0.85, 0)).Unit
+			hrp.AssemblyLinearVelocity = flyVec * State.FlySpeed
+		else
+			hrp.AssemblyLinearVelocity = Vector3.new(0, 1.5, 0)
+		end
+	end
+
+	if State.SheriffAimLockEnabled and hrp then
+		local murderer = findMurdererPlayer()
+		local mRoot = murderer and murderer.Character and murderer.Character:FindFirstChild("HumanoidRootPart")
+		if mRoot then
+			hrp.CFrame = CFrame.lookAt(hrp.Position, Vector3.new(mRoot.Position.X, hrp.Position.Y, mRoot.Position.Z))
+			if Camera then
+				Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, mRoot.Position)
+			end
+		end
+	end
+
+	if State.KillAuraEnabled and hrp and (now - lastAuraTick >= 0.2) then
+		lastAuraTick = now
+		local knife = getPlayerTool(LocalPlayer, "Knife")
+		if knife then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= LocalPlayer and plr.Character then
+					local tRoot = plr.Character:FindFirstChild("HumanoidRootPart")
+					local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
+					if tRoot and tHum and tHum.Health > 0 and (tRoot.Position - hrp.Position).Magnitude <= 12 then
+						tRoot.CFrame = hrp.CFrame * CFrame.new(0, 0, -2.5)
+						if typeof(knife.Activate) == "function" then
+							pcall(function()
+								knife:Activate()
+							end)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if State.AutoBreakTrapEnabled then
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("BasePart") and string.find(string.lower(obj.Name), "trap") then
+				obj.CanTouch = false
+				obj.Transparency = 0.75
+			end
+		end
+	end
+
+	if (State.EspEnabled or State.TracerEspEnabled or State.GunDropEspEnabled or State.CoinEspEnabled) and (now - lastVisualTick >= 0.4) then
+		lastVisualTick = now
+		updateVisuals()
+	end
+
+	if hrp and (now - lastFarmTick >= 0.35) then
+		lastFarmTick = now
+		if State.AutoGrabGunEnabled then
+			local gunPart = findDroppedGunPart()
+			if gunPart then
+				hrp.CFrame = gunPart.CFrame + Vector3.new(0, 2, 0)
+				return
+			end
+		end
+		if State.CoinFarmEnabled then
+			local coin = findNearestCoinPart(hrp)
+			if coin then
+				hrp.CFrame = coin.CFrame + Vector3.new(0, 2, 0)
+			end
+		end
+	end
+end)
